@@ -7,6 +7,7 @@ import (
 
 	"go_task_api/internal/database"
 	"go_task_api/internal/handler"
+	"go_task_api/internal/middleware"
 	"go_task_api/internal/repository"
 	"go_task_api/internal/service"
 )
@@ -39,11 +40,12 @@ func main() {
 
 	// task api
 
-	mux.HandleFunc("POST /tasks", taskHandler.CreateTask)
-	mux.HandleFunc("GET /tasks", taskHandler.GetAllTasks)
-	mux.HandleFunc("GET /tasks/{id}", taskHandler.GetTaskById)
-	mux.HandleFunc("DELETE /tasks/{id}", taskHandler.DeleteTaskById)
-	mux.HandleFunc("PUT /tasks/{id}", taskHandler.UpdateTaskById)
+	mux.Handle("POST /tasks", middleware.AuthMiddleware(http.HandlerFunc(taskHandler.CreateTask)))
+	// mux.HandleFunc("GET /tasks", taskHandler.GetAllTasks)
+	mux.Handle("GET /tasks", middleware.AuthMiddleware(http.HandlerFunc(taskHandler.GetAllTasks)))
+	mux.Handle("GET /tasks/{id}", middleware.AuthMiddleware(http.HandlerFunc(taskHandler.GetTaskById)))
+	mux.Handle("DELETE /tasks/{id}", middleware.AuthMiddleware(http.HandlerFunc(taskHandler.DeleteTaskById)))
+	mux.Handle("PUT /tasks/{id}", middleware.AuthMiddleware(http.HandlerFunc(taskHandler.UpdateTaskById)))
 
 	// user api
 

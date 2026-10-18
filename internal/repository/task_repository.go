@@ -18,19 +18,21 @@ func NewTaskRepository(db *sql.DB) *TaskRepository {
 	}
 }
 
-func (r *TaskRepository) CreateTask(ctx context.Context, title string) (*model.Task, error) {
+func (r *TaskRepository) CreateTask(ctx context.Context, userId int64, title string, description string) (*model.Task, error) {
 	var task model.Task
 
 	query := `
-		INSERT INTO tasks(title) 
-		VALUES($1)
-		RETURNING id, title, completed
+		INSERT INTO tasks(title, description, user_id) 
+		VALUES($1, $2, $3)
+		RETURNING id, title, description, completed, user_id
 	`
 
-	err := r.db.QueryRowContext(ctx, query, title).Scan(
+	err := r.db.QueryRowContext(ctx, query, title, description, userId).Scan(
 		&task.ID,
 		&task.Title,
+		&task.Description,
 		&task.Completed,
+		&task.UserId,
 	)
 
 	if err != nil {
@@ -41,14 +43,18 @@ func (r *TaskRepository) CreateTask(ctx context.Context, title string) (*model.T
 
 }
 
-func (r *TaskRepository) GetAllTasks(ctx context.Context) ([]model.Task, error) {
-	var tasks []model.Task
+func (r *TaskRepository) GetAllTasks(ctx context.Context, userId int64) ([]model.Task, error) {
+	// var tasks []model.Task
+	tasks := make([]model.Task, 0)
 
 	query := `
-	SELECT * FROM tasks
-	`
+        SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id
+        FROM tasks 
+		WHERE user_id=$1
+		ORDER BY id
+    `
 
-	rows, err := r.db.QueryContext(ctx, query)
+	rows, err := r.db.QueryContext(ctx, query, userId)
 
 	if err != nil {
 		return nil, err
@@ -59,7 +65,7 @@ func (r *TaskRepository) GetAllTasks(ctx context.Context) ([]model.Task, error) 
 	for rows.Next() {
 		var task model.Task
 
-		err := rows.Scan(&task.ID, &task.Title, &task.Completed, &task.CreatedAt, &task.UpdatedAt)
+		err := rows.Scan(&task.ID, &task.Title, &task.Description, &task.Completed, &task.CreatedAt, &task.UpdatedAt, &task.UserId)
 
 		if err != nil {
 			return nil, err
@@ -74,32 +80,34 @@ func (r *TaskRepository) GetAllTasks(ctx context.Context) ([]model.Task, error) 
 
 	// fmt.Println("DB Status: ", r.db.Stats())
 	// fmt.Printf("DB Status: %+v\n", r.db.Stats())
-	stats := r.db.Stats()
+	// stats := r.db.Stats()
 
-	fmt.Println("========== Database Pool Status ==========")
-	fmt.Printf("Max Open Connections : %d\n", stats.MaxOpenConnections)
-	fmt.Printf("Open Connections     : %d\n", stats.OpenConnections)
-	fmt.Printf("Connections In Use   : %d\n", stats.InUse)
-	fmt.Printf("Idle Connections     : %d\n", stats.Idle)
-	fmt.Printf("Wait Count           : %d\n", stats.WaitCount)
-	fmt.Printf("Wait Duration        : %v\n", stats.WaitDuration)
-	fmt.Printf("Max Idle Closed      : %d\n", stats.MaxIdleClosed)
-	fmt.Printf("Max Idle Time Closed : %d\n", stats.MaxIdleTimeClosed)
-	fmt.Printf("Max Lifetime Closed  : %d\n", stats.MaxLifetimeClosed)
-	fmt.Println("==========================================")
+	// fmt.Println("========== Database Pool Status ==========")
+	// fmt.Printf("Max Open Connections : %d\n", stats.MaxOpenConnections)
+	// fmt.Printf("Open Connections     : %d\n", stats.OpenConnections)
+	// fmt.Printf("Connections In Use   : %d\n", stats.InUse)
+	// fmt.Printf("Idle Connections     : %d\n", stats.Idle)
+	// fmt.Printf("Wait Count           : %d\n", stats.WaitCount)
+	// fmt.Printf("Wait Duration        : %v\n", stats.WaitDuration)
+	// fmt.Printf("Max Idle Closed      : %d\n", stats.MaxIdleClosed)
+	// fmt.Printf("Max Idle Time Closed : %d\n", stats.MaxIdleTimeClosed)
+	// fmt.Printf("Max Lifetime Closed  : %d\n", stats.MaxLifetimeClosed)
+	// fmt.Println("==========================================")
 
 	return tasks, nil
 
 }
 
-func (r *TaskRepository) GetTaskById(ctx context.Context, id int) (*model.Task, error) {
+func (r *TaskRepository) GetTaskById(ctx context.Context, id int, userId int64) (*model.Task, error) {
 	var task model.Task
 
 	query := `
-	SELECT * FROM TASKS WHERE id = $1
+	SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id
+	FROM TASKS 
+	WHERE id = $1 AND user_id = $2
 	`
 
-	err := r.db.QueryRowContext(ctx, query, id).Scan(&task.ID, &task.Title, &task.Completed, &task.CreatedAt, &task.CreatedAt)
+	err := r.db.QueryRowContext(ctx, query, id, userId).Scan(&task.ID, &task.Title, &task.Description, &task.Completed, &task.CreatedAt, &task.CreatedAt, &task.UserId)
 
 	if err != nil {
 		return nil, err
@@ -109,13 +117,13 @@ func (r *TaskRepository) GetTaskById(ctx context.Context, id int) (*model.Task, 
 
 }
 
-func (r *TaskRepository) DeleteTaskById(ctx context.Context, id int) (string, error) {
+func (r *TaskRepository) DeleteTaskById(ctx context.Context, id int, userId int64) (string, error) {
 
 	query := `
-		DELETE FROM tasks WHERE id = $1
+		DELETE FROM tasks WHERE id = $1 AND user_id = $2
 	`
 
-	result, err := r.db.ExecContext(ctx, query, id)
+	result, err := r.db.ExecContext(ctx, query, id, userId)
 
 	if err != nil {
 		return "", err
@@ -137,17 +145,18 @@ func (r *TaskRepository) DeleteTaskById(ctx context.Context, id int) (string, er
 	return "Deleted successfully", nil
 }
 
-func (r *TaskRepository) UpdateTaskById(ctx context.Context, task model.Task) (string, error) {
+func (r *TaskRepository) UpdateTaskById(ctx context.Context, task model.Task, userId int64) (string, error) {
 
 	query := `
 		UPDATE tasks 
 		SET title = $1,
-		completed = $2,
+		description = $2,
+		completed = $3,
 		updated_at = CURRENT_TIMESTAMP
-		WHERE id = $3
+		WHERE id = $4 AND user_id = $5
 	`
 
-	result, err := r.db.ExecContext(ctx, query, task.Title, task.Completed, task.ID)
+	result, err := r.db.ExecContext(ctx, query, task.Title, task.Description, task.Completed, task.ID, userId)
 	if err != nil {
 		return "", err
 	}

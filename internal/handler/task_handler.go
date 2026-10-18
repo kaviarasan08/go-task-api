@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"go_task_api/internal/middleware"
 	"go_task_api/internal/model"
 	"go_task_api/internal/service"
 	"net/http"
@@ -22,12 +23,14 @@ func NewTaskHandler(service *service.TaskService) *TaskHandler {
 }
 
 type createTaskRequest struct {
-	Title string `json:"title"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
 }
 
 type updateTaskRequest struct {
-	Title     string `json:"title"`
-	Completed bool   `json:"completed"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Completed   bool   `json:"completed"`
 }
 
 type deleteTaskRepsonse struct {
@@ -52,7 +55,13 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.service.CreateTask(r.Context(), req.Title)
+	userId, ok := middleware.GetUserId(r.Context())
+	if !ok {
+		writJSONEror(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	task, err := h.service.CreateTask(r.Context(), userId, req.Title, req.Description)
 
 	if err != nil {
 		writJSONEror(w, "Internal server error", http.StatusInternalServerError)
@@ -68,7 +77,14 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 
 func (h *TaskHandler) GetAllTasks(w http.ResponseWriter, r *http.Request) {
 
-	tasks, err := h.service.GetAllTasks(r.Context())
+	userId, ok := middleware.GetUserId(r.Context())
+
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	tasks, err := h.service.GetAllTasks(r.Context(), userId)
 
 	if err != nil {
 		writJSONEror(w, "Internal server error", http.StatusInternalServerError)
@@ -93,7 +109,13 @@ func (h *TaskHandler) GetTaskById(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.service.GetTaskById(r.Context(), id)
+	userId, ok := middleware.GetUserId(r.Context())
+	if !ok {
+		writJSONEror(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	task, err := h.service.GetTaskById(r.Context(), id, userId)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		writJSONEror(w, "Task not found", http.StatusNotFound)
@@ -123,7 +145,13 @@ func (h *TaskHandler) DeleteTaskById(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := h.service.DeleteTaskById(r.Context(), id)
+	userId, ok := middleware.GetUserId(r.Context())
+	if !ok {
+		writJSONEror(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	status, err := h.service.DeleteTaskById(r.Context(), id, userId)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		writJSONEror(w, "Task not found", http.StatusNotFound)
@@ -173,15 +201,23 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 
 	task.ID = id
 	task.Title = request.Title
+	task.Description = request.Description
 	task.Completed = request.Completed
 
-	status, err := h.service.UpdateTaskById(r.Context(), task)
+	userId, ok := middleware.GetUserId(r.Context())
+	if !ok {
+		writJSONEror(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	status, err := h.service.UpdateTaskById(r.Context(), task, userId)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		writJSONEror(w, "Task not found", http.StatusNotFound)
 		return
 	}
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusAlreadyReported)
 		writJSONEror(w, "Failed to update task", http.StatusInternalServerError)
 		return
 	}
@@ -194,4 +230,3 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 
 	json.NewEncoder(w).Encode(response)
 }
-

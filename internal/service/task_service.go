@@ -16,9 +16,9 @@ func NewTaskService(repo *repository.TaskRepository) *TaskService {
 	}
 }
 
-func (s *TaskService) CreateTask(ctx context.Context, title string) (*model.Task, error) {
+func (s *TaskService) CreateTask(ctx context.Context, userId int64, title string, description string) (*model.Task, error) {
 
-	task, err := s.repo.CreateTask(ctx, title)
+	task, err := s.repo.CreateTask(ctx, userId, title, description)
 
 	if err!= nil {
 		return nil, err
@@ -28,8 +28,8 @@ func (s *TaskService) CreateTask(ctx context.Context, title string) (*model.Task
 
 }
 
-func (s *TaskService) GetAllTasks(ctx context.Context) ([]model.Task, error) {
-	tasks, err := s.repo.GetAllTasks(ctx)
+func (s *TaskService) GetAllTasks(ctx context.Context, userId int64) ([]model.Task, error) {
+	tasks, err := s.repo.GetAllTasks(ctx, userId)
 
 	if err != nil {
 		return nil, err
@@ -38,8 +38,8 @@ func (s *TaskService) GetAllTasks(ctx context.Context) ([]model.Task, error) {
 	return tasks, nil
 }
 
-func (s *TaskService) GetTaskById(ctx context.Context, id int) (*model.Task, error) {
-	task, err := s.repo.GetTaskById(ctx, id)
+func (s *TaskService) GetTaskById(ctx context.Context, id int, userId int64) (*model.Task, error) {
+	task, err := s.repo.GetTaskById(ctx, id, userId)
 
 	if err != nil {
 		return nil, err
@@ -48,8 +48,8 @@ func (s *TaskService) GetTaskById(ctx context.Context, id int) (*model.Task, err
 	return task, nil
 }
 
-func (s *TaskService) DeleteTaskById(ctx context.Context, id int) (string, error) {
-	status, err := s.repo.DeleteTaskById(ctx, id)
+func (s *TaskService) DeleteTaskById(ctx context.Context, id int, userId int64) (string, error) {
+	status, err := s.repo.DeleteTaskById(ctx, id, userId)
 
 	if err != nil {
 		return "", err
@@ -58,8 +58,8 @@ func (s *TaskService) DeleteTaskById(ctx context.Context, id int) (string, error
 	return status, nil
 }
 
-func (s *TaskService) UpdateTaskById(ctx context.Context, task model.Task) (string, error) {
-	status, err := s.repo.UpdateTaskById(ctx, task)
+func (s *TaskService) UpdateTaskById(ctx context.Context, task model.Task, userId int64) (string, error) {
+	status, err := s.repo.UpdateTaskById(ctx, task, userId)
 
 	if err != nil {
 		return "", err

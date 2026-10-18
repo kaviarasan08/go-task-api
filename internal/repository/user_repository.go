@@ -48,11 +48,11 @@ func (u *UserRepository) GetUserByEmail(ctx context.Context, email string) (*mod
 	var user model.User
 
 	query := `
-	SELECT name, email, password_hash, created_at, updated_at
+	SELECT *
 	FROM USERS
 	WHERE email=$1
 	`
-	err := u.db.QueryRowContext(ctx, query, email).Scan(
+	err := u.db.QueryRowContext(ctx, query, email).Scan(&user.ID,
 		&user.Name, &user.Email, 
 		&user.PasswordHash, &user.CreatedAt, &user.UpdatedAt)
 
