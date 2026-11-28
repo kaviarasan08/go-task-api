@@ -3,7 +3,9 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"go_task_api/internal/response"
 	"go_task_api/internal/service"
+	"go_task_api/internal/validation"
 	"net/http"
 	"time"
 )
@@ -33,7 +35,7 @@ func (h *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req registerRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writJSONEror(w, "invalid JSON request", http.StatusBadRequest)
+		response.WriteJsonError(w, "invalid JSON request", http.StatusBadRequest)
 		return
 	}
 
@@ -45,28 +47,39 @@ func (h *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidUserInput) {
-			writJSONEror(w, err.Error(), http.StatusBadRequest)
+			response.WriteJsonError(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 
-		// writJSONEror(w, "registration failed", http.StatusInternalServerError)
-		writJSONEror(w, err.Error(), http.StatusInternalServerError)
+		var validationErr validation.ValidationError
+		
+		if errors.As(err, &validationErr) {
+			response.WriteJsonError(
+				w,
+				validationErr.Message,
+				http.StatusBadRequest,
+			)
+			return
+		}
+		response.WriteJsonError(w, "registration failed", http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
+	// w.Header().Set("Content-Type", "application/json")
+	// w.WriteHeader(http.StatusCreated)
 
-	if err := json.NewEncoder(w).Encode(user); err != nil {
-		return
-	}
+	// if err := json.NewEncoder(w).Encode(user); err != nil {
+	// 	return
+	// }
+	response.WriteJsonSucess(w,"Registered Successfully!", http.StatusOK, user)
+
 }
 
 func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writJSONEror(w, "invalid JSON request", http.StatusBadRequest)
+		response.WriteJsonError(w, "invalid JSON request", http.StatusBadRequest)
 		return
 	}
 
@@ -77,35 +90,40 @@ func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidUserInput) {
-			writJSONEror(w, err.Error(), http.StatusBadRequest)
+			response.WriteJsonError(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 
-		if err.Error() == "invalid email or password" {
-			writJSONEror(w, "invalid email or password", http.StatusUnauthorized)
-			return
-		}
+    var validationErr validation.ValidationError
 
-		writJSONEror(w, "login failed", http.StatusInternalServerError)
+    if errors.As(err, &validationErr) {
+        response.WriteJsonError(
+            w,
+            validationErr.Message,
+            http.StatusBadRequest,
+        )
+        return
+    }
+
+		response.WriteJsonError(w, "login failed", http.StatusInternalServerError)
 		return
 	}
 
-	response := struct {
-		Token     string    `json:"token"`
+	responses := struct {
 		Name      string    `json:"name"`
 		Email     string    `json:"email"`
 		CreatedAt time.Time `json:"created_at"`
 		UpdatedAt time.Time `json:"updated_at"`
 	}{
-		Token:     token,
 		Name:      user.Name,
 		Email:     user.Email,
 		CreatedAt: user.CreatedAt,
 		UpdatedAt: user.UpdatedAt,
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
+	// w.Header().Set("Content-Type", "application/json")
+	// w.WriteHeader(http.StatusOK)
 
-	json.NewEncoder(w).Encode(response)
+	// json.NewEncoder(w).Encode(response)
+	response.WriteJsonAuthSucess(w,"Login Successfully!", http.StatusOK, token,responses)
 }

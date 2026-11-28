@@ -24,7 +24,7 @@ func (r *TaskRepository) CreateTask(ctx context.Context, userId int64, title str
 	query := `
 		INSERT INTO tasks(title, description, user_id) 
 		VALUES($1, $2, $3)
-		RETURNING id, title, description, completed, user_id
+		RETURNING id, title, description, completed, user_id, created_at,updated_at
 	`
 
 	err := r.db.QueryRowContext(ctx, query, title, description, userId).Scan(
@@ -33,6 +33,8 @@ func (r *TaskRepository) CreateTask(ctx context.Context, userId int64, title str
 		&task.Description,
 		&task.Completed,
 		&task.UserId,
+		&task.CreatedAt,
+		&task.UpdatedAt,
 	)
 
 	if err != nil {
@@ -43,18 +45,48 @@ func (r *TaskRepository) CreateTask(ctx context.Context, userId int64, title str
 
 }
 
-func (r *TaskRepository) GetAllTasks(ctx context.Context, userId int64) ([]model.Task, error) {
+func (r *TaskRepository) GetAllTasks(ctx context.Context, userId int64, limit, offset int, search string, completed *bool) ([]model.Task, error) {
 	// var tasks []model.Task
 	tasks := make([]model.Task, 0)
+	args := []any{userId}
 
+	// query := `
+	//     SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id
+	//     FROM tasks
+	// 	WHERE user_id=$1
+	// 	AND title ILIKE '%' || $4 || '%'
+	// 	ORDER BY created_at DESC
+	// 	LIMIT $2
+	// 	OFFSET $3
+	// `
 	query := `
         SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id
         FROM tasks 
 		WHERE user_id=$1
-		ORDER BY id
     `
 
-	rows, err := r.db.QueryContext(ctx, query, userId)
+	if search != "" {
+		args = append(args, "%"+search+"%")
+		query += fmt.Sprintf(" AND title ILIKE $%d", len(args))
+	}
+
+	if completed != nil {
+		args = append(args, *completed)
+		query += fmt.Sprintf(" And completed = $%d", len(args))
+	}
+
+	query += " ORDER BY created_at DESC"
+
+	args = append(args, limit)
+	query += fmt.Sprintf(" LIMIT $%d", len(args))
+
+	args = append(args, offset)
+	query += fmt.Sprintf(" OFFSET $%d", len(args))
+
+	// log.Println("Generated SQL Query:", query)
+	// log.Printf("SQL Arguments: %#v\n", args)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
 
 	if err != nil {
 		return nil, err

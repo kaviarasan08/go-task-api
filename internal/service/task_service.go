@@ -4,6 +4,7 @@ import (
 	"context"
 	"go_task_api/internal/model"
 	"go_task_api/internal/repository"
+	"go_task_api/internal/validation"
 )
 
 type TaskService struct {
@@ -18,6 +19,17 @@ func NewTaskService(repo *repository.TaskRepository) *TaskService {
 
 func (s *TaskService) CreateTask(ctx context.Context, userId int64, title string, description string) (*model.Task, error) {
 
+		err := validation.ValidateLength("title", title, 4, 100)
+		if err != nil {
+		return nil, err
+		}
+
+		if len(description) > 0 {
+			err = validation.ValidateLength("description", description, 4, 1000)
+		if err != nil {
+		return nil, err
+		}
+		}
 	task, err := s.repo.CreateTask(ctx, userId, title, description)
 
 	if err!= nil {
@@ -28,8 +40,24 @@ func (s *TaskService) CreateTask(ctx context.Context, userId int64, title string
 
 }
 
-func (s *TaskService) GetAllTasks(ctx context.Context, userId int64) ([]model.Task, error) {
-	tasks, err := s.repo.GetAllTasks(ctx, userId)
+func (s *TaskService) GetAllTasks(ctx context.Context, userId int64, limit, offset int, search string, completed *bool) ([]model.Task, error) {
+	
+	if limit < 0 || limit > 100 {
+		return nil, validation.ValidationError{Message: "Limit should be postive or less than 100"}
+	}
+
+	if offset < 0 {
+		return nil, validation.ValidationError{Message: "Offset should be greater than 0"}
+	}
+
+	if len(search) >0 {
+		err := validation.ValidateLength("search", search, 1, 100)
+		if err != nil {
+			return nil, err
+		}
+	}
+	
+	tasks, err := s.repo.GetAllTasks(ctx, userId, limit, offset, search, completed)
 
 	if err != nil {
 		return nil, err

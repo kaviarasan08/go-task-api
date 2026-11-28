@@ -8,6 +8,7 @@ import (
 	"go_task_api/internal/auth"
 	"go_task_api/internal/model"
 	"go_task_api/internal/repository"
+	"go_task_api/internal/validation"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -30,13 +31,29 @@ func (u *UserService) Register(ctx context.Context, name, email, password string
 	email = strings.ToLower(strings.TrimSpace(email))
 	password = strings.TrimSpace(password)
 
-	if name == "" || password == "" || email == "" {
-		return nil, ErrInvalidUserInput
+	// if name == "" || password == "" || email == "" {
+	// 	return nil, ErrInvalidUserInput
+	// }
+
+
+	// if len(password) < 8 {
+	// 	return nil, errors.New("password must contain at least 8 characters")
+	// }
+		err := validation.ValidateLength("name", name, 4, 52)
+		if err != nil {
+		return nil, err
+		}
+
+		err = validation.ValidateEmail(email)
+
+	if err != nil {
+		return nil, err
 	}
 
-	if len(password) < 8 {
-		return nil, errors.New("password must contain at least 8 characters")
-	}
+	err = validation.ValidateLength("password", password, 8, 72)
+		if err != nil {
+		return nil, err
+		}
 
 	passwordHash, err := bcrypt.GenerateFromPassword(
 		[]byte(password),
@@ -61,8 +78,15 @@ func (u *UserService) Login(ctx context.Context, email string, password string) 
 	email = strings.ToLower(strings.TrimSpace(email))
 	password = strings.TrimSpace(password)
 
-	if email == "" || password == "" {
-		return nil, "", ErrInvalidUserInput
+	err := validation.ValidateEmail(email)
+
+	if err != nil {
+		return nil, "", err
+	}
+
+	err = validation.ValidateLength("password", password, 8, 72)
+		if err != nil {
+		return nil, "", err
 	}
 
 	user, err := u.repo.GetUserByEmail(ctx, email)

@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"go_task_api/internal/auth"
+	"go_task_api/internal/response"
 	"net/http"
 	"strings"
 )
@@ -17,21 +18,21 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		authHeader := r.Header.Get("Authorization")
 
 		if !strings.HasPrefix(authHeader, "Bearer ") {
-			http.Error(w, "Missing or Invalid Authorization Header", http.StatusUnauthorized)
+			response.WriteJsonError(w, "Missing or Invalid Authorization Header", http.StatusUnauthorized)
 			return
 		}
 
 		token := strings.TrimPrefix(authHeader, "Bearer ")
 
 		if token == "" {
-			http.Error(w, "Missing Token", http.StatusUnauthorized)
+			response.WriteJsonError(w, "Missing Token", http.StatusUnauthorized)
 			return
 		}
 
 		claims, err := auth.ValidateToken(token)
 
 		if err != nil {
-			http.Error(w, "Invalid or expired token", http.StatusUnauthorized)
+			response.WriteJsonError(w, "Invalid or expired token", http.StatusUnauthorized)
 			return
 		}
 
