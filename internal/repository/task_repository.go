@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"go_task_api/internal/model"
+	"time"
 )
 
 type TaskRepository struct {
@@ -18,16 +19,16 @@ func NewTaskRepository(db *sql.DB) *TaskRepository {
 	}
 }
 
-func (r *TaskRepository) CreateTask(ctx context.Context, userId int64, title string, description string) (*model.Task, error) {
+func (r *TaskRepository) CreateTask(ctx context.Context, userId int64, title string, description string, remainder_at *time.Time) (*model.Task, error) {
 	var task model.Task
 
 	query := `
-		INSERT INTO tasks(title, description, user_id) 
-		VALUES($1, $2, $3)
-		RETURNING id, title, description, completed, user_id, created_at,updated_at
+		INSERT INTO tasks(title, description, user_id, remainder_at) 
+		VALUES($1, $2, $3, $4)
+		RETURNING id, title, description, completed, user_id, created_at, updated_at, remainder_at
 	`
 
-	err := r.db.QueryRowContext(ctx, query, title, description, userId).Scan(
+	err := r.db.QueryRowContext(ctx, query, title, description, userId, remainder_at).Scan(
 		&task.ID,
 		&task.Title,
 		&task.Description,
@@ -35,6 +36,7 @@ func (r *TaskRepository) CreateTask(ctx context.Context, userId int64, title str
 		&task.UserId,
 		&task.CreatedAt,
 		&task.UpdatedAt,
+		&task.RemainderAt,
 	)
 
 	if err != nil {
@@ -50,19 +52,11 @@ func (r *TaskRepository) GetAllTasks(ctx context.Context, userId int64, limit, o
 	tasks := make([]model.Task, 0)
 	args := []any{userId}
 
-	// query := `
-	//     SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id
-	//     FROM tasks
-	// 	WHERE user_id=$1
-	// 	AND title ILIKE '%' || $4 || '%'
-	// 	ORDER BY created_at DESC
-	// 	LIMIT $2
-	// 	OFFSET $3
-	// `
 	query := `
-        SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id
+        SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id, remainder_at
         FROM tasks 
 		WHERE user_id=$1
+		AND deleted_at IS NULL
     `
 
 	if search != "" {
@@ -97,7 +91,7 @@ func (r *TaskRepository) GetAllTasks(ctx context.Context, userId int64, limit, o
 	for rows.Next() {
 		var task model.Task
 
-		err := rows.Scan(&task.ID, &task.Title, &task.Description, &task.Completed, &task.CreatedAt, &task.UpdatedAt, &task.UserId)
+		err := rows.Scan(&task.ID, &task.Title, &task.Description, &task.Completed, &task.CreatedAt, &task.UpdatedAt, &task.UserId, &task.RemainderAt)
 
 		if err != nil {
 			return nil, err
@@ -130,16 +124,57 @@ func (r *TaskRepository) GetAllTasks(ctx context.Context, userId int64, limit, o
 
 }
 
+func (r *TaskRepository) GetTaskDashboard(
+    ctx context.Context,
+    userID int64,
+) (*model.TaskDashboard, error) {
+
+    query := `
+        SELECT
+            COUNT(*) FILTER (WHERE completed = TRUE),
+            COUNT(*) FILTER (WHERE completed = FALSE),
+            COUNT(*) FILTER (
+                WHERE remainder_at IS NOT NULL
+                AND remainder_at > CURRENT_TIMESTAMP
+                AND completed = FALSE
+            ),
+            COUNT(*) FILTER (
+                WHERE remainder_at IS NOT NULL
+                AND remainder_at < CURRENT_TIMESTAMP
+                AND completed = FALSE
+            )
+        FROM tasks
+        WHERE user_id = $1
+          AND deleted_at IS NULL;
+    `
+
+    var dashboard model.TaskDashboard
+
+    err := r.db.QueryRowContext(ctx, query, userID).Scan(
+        &dashboard.Completed,
+        &dashboard.Pending,
+        &dashboard.UpcomingReminders,
+        &dashboard.OverdueReminders,
+    )
+
+    if err != nil {
+        return nil, err
+    }
+
+    return &dashboard, nil
+}
+
 func (r *TaskRepository) GetTaskById(ctx context.Context, id int, userId int64) (*model.Task, error) {
 	var task model.Task
 
 	query := `
-	SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id
+	SELECT id, title, COALESCE(description, ''), completed, created_at, updated_at, user_id, remainder_at
 	FROM TASKS 
 	WHERE id = $1 AND user_id = $2
+	 AND deleted_at IS NULL;
 	`
 
-	err := r.db.QueryRowContext(ctx, query, id, userId).Scan(&task.ID, &task.Title, &task.Description, &task.Completed, &task.CreatedAt, &task.CreatedAt, &task.UserId)
+	err := r.db.QueryRowContext(ctx, query, id, userId).Scan(&task.ID, &task.Title, &task.Description, &task.Completed, &task.CreatedAt, &task.CreatedAt, &task.UserId, &task.RemainderAt)
 
 	if err != nil {
 		return nil, err
@@ -151,8 +186,16 @@ func (r *TaskRepository) GetTaskById(ctx context.Context, id int, userId int64) 
 
 func (r *TaskRepository) DeleteTaskById(ctx context.Context, id int, userId int64) (string, error) {
 
+	// query := `
+	// 	DELETE FROM tasks WHERE id = $1 AND user_id = $2
+	// `
+
 	query := `
-		DELETE FROM tasks WHERE id = $1 AND user_id = $2
+		UPDATE tasks
+		SET deleted_at = CURRENT_TIMESTAMP
+		WHERE id = $1
+		AND user_id = $2
+		AND deleted_at IS NULL;
 	`
 
 	result, err := r.db.ExecContext(ctx, query, id, userId)
@@ -166,12 +209,13 @@ func (r *TaskRepository) DeleteTaskById(ctx context.Context, id int, userId int6
 	if errors.Is(sql.ErrNoRows, err) {
 		return "", fmt.Errorf("No Task in the required id")
 	}
-	if err != nil {
-		return "", err
-	}
 
 	if rowsAffected == 0 {
 		return "", sql.ErrNoRows
+	}
+
+	if err != nil {
+		return "", err
 	}
 
 	return "Deleted successfully", nil
@@ -184,11 +228,13 @@ func (r *TaskRepository) UpdateTaskById(ctx context.Context, task model.Task, us
 		SET title = $1,
 		description = $2,
 		completed = $3,
+		remainder_at = $6, 
 		updated_at = CURRENT_TIMESTAMP
 		WHERE id = $4 AND user_id = $5
+		AND deleted_at IS NULL;
 	`
 
-	result, err := r.db.ExecContext(ctx, query, task.Title, task.Description, task.Completed, task.ID, userId)
+	result, err := r.db.ExecContext(ctx, query, task.Title, task.Description, task.Completed, task.ID, userId, task.RemainderAt)
 	if err != nil {
 		return "", err
 	}

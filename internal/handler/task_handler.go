@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type TaskHandler struct {
@@ -27,12 +28,14 @@ func NewTaskHandler(service *service.TaskService) *TaskHandler {
 type createTaskRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
+	RemainderAt *time.Time `json:"remainder_at"`
 }
 
 type updateTaskRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Completed   bool   `json:"completed"`
+	RemainderAt *time.Time `json:"remainder_at"`
 }
 
 type deleteTaskRepsonse struct {
@@ -63,7 +66,7 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.service.CreateTask(r.Context(), userId, req.Title, req.Description)
+	task, err := h.service.CreateTask(r.Context(), userId, req.Title, req.Description, req.RemainderAt)
 
 	if err != nil {
 		    var validationErr validation.ValidationError
@@ -262,6 +265,7 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 	task.Title = request.Title
 	task.Description = request.Description
 	task.Completed = request.Completed
+	task.RemainderAt = request.RemainderAt
 
 	userId, ok := middleware.GetUserId(r.Context())
 	if !ok {
@@ -277,6 +281,15 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		// http.Error(w, err.Error(), http.StatusAlreadyReported)
+		 var validationErr validation.ValidationError
+		    if errors.As(err, &validationErr) {
+        response.WriteJsonError(
+            w,
+            validationErr.Message,
+            http.StatusBadRequest,
+        )
+        return
+    }
 		response.WriteJsonError(w, "Failed to update task", http.StatusInternalServerError)
 		return
 	}

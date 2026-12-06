@@ -18,7 +18,7 @@ func main() {
 
 	db, err := database.NewPostgresDb()
 
-	if err!= nil {
+	if err != nil {
 		log.Fatal(err)
 	}
 
@@ -29,7 +29,7 @@ func main() {
 	taskRepository := repository.NewTaskRepository(db)
 	taskService := service.NewTaskService(taskRepository)
 	taskHandler := handler.NewTaskHandler(taskService)
-	
+
 	// user dependency injection
 
 	userRepository := repository.NewUserRepository(db)
@@ -54,11 +54,10 @@ func main() {
 
 	log.Println("Server is Running on : 8080")
 
-	err = http.ListenAndServe( ":8080", mux)
+	err = http.ListenAndServe(":8080", mux)
 
-	if err!= nil {
+	if err != nil {
 		log.Fatal(err)
 	}
-
 
 }

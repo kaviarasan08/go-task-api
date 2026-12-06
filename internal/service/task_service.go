@@ -5,6 +5,7 @@ import (
 	"go_task_api/internal/model"
 	"go_task_api/internal/repository"
 	"go_task_api/internal/validation"
+	"time"
 )
 
 type TaskService struct {
@@ -17,7 +18,7 @@ func NewTaskService(repo *repository.TaskRepository) *TaskService {
 	}
 }
 
-func (s *TaskService) CreateTask(ctx context.Context, userId int64, title string, description string) (*model.Task, error) {
+func (s *TaskService) CreateTask(ctx context.Context, userId int64, title string, description string, remainder_at *time.Time) (*model.Task, error) {
 
 		err := validation.ValidateLength("title", title, 4, 100)
 		if err != nil {
@@ -30,7 +31,13 @@ func (s *TaskService) CreateTask(ctx context.Context, userId int64, title string
 		return nil, err
 		}
 		}
-	task, err := s.repo.CreateTask(ctx, userId, title, description)
+		
+		err = validation.ValidateTimestamp(remainder_at)
+			if err != nil {
+				return nil, err
+			}
+
+	task, err := s.repo.CreateTask(ctx, userId, title, description, remainder_at)
 
 	if err!= nil {
 		return nil, err
@@ -40,7 +47,7 @@ func (s *TaskService) CreateTask(ctx context.Context, userId int64, title string
 
 }
 
-func (s *TaskService) GetAllTasks(ctx context.Context, userId int64, limit, offset int, search string, completed *bool) ([]model.Task, error) {
+func (s *TaskService) GetAllTasks(ctx context.Context, userId int64, limit, offset int, search string, completed *bool) (*model.TaskListResponse, error) {
 	
 	if limit < 0 || limit > 100 {
 		return nil, validation.ValidationError{Message: "Limit should be postive or less than 100"}
@@ -63,7 +70,16 @@ func (s *TaskService) GetAllTasks(ctx context.Context, userId int64, limit, offs
 		return nil, err
 	}
 
-	return tasks, nil
+	// return tasks, nil
+	dashboard, err := s.repo.GetTaskDashboard(ctx, userId)
+    if err != nil {
+        return nil, err
+    }
+
+    return &model.TaskListResponse{
+        Tasks:     tasks,
+        Dashboard: *dashboard,
+    }, nil
 }
 
 func (s *TaskService) GetTaskById(ctx context.Context, id int, userId int64) (*model.Task, error) {
@@ -87,6 +103,24 @@ func (s *TaskService) DeleteTaskById(ctx context.Context, id int, userId int64) 
 }
 
 func (s *TaskService) UpdateTaskById(ctx context.Context, task model.Task, userId int64) (string, error) {
+
+			err := validation.ValidateLength("title", task.Title, 4, 100)
+		if err != nil {
+		return "", err
+		}
+
+		if len(task.Description) > 0 {
+			err = validation.ValidateLength("description", task.Description, 4, 1000)
+		if err != nil {
+		return "", err
+		}
+		}
+
+	err = validation.ValidateTimestamp(task.RemainderAt)
+			if err != nil {
+				return "", err
+			}
+
 	status, err := s.repo.UpdateTaskById(ctx, task, userId)
 
 	if err != nil {

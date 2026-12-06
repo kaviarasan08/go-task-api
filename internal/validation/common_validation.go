@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -47,5 +48,20 @@ func ValidateLength(field, value string, min, max int) error {
 		return ValidationError{fmt.Errorf("%s cannot exceed %d characters", field, max).Error()}
 	}
 
+	return nil
+}
+
+func ValidateTimestamp(remainder *time.Time) error{
+	if remainder == nil {
+		return nil
+	}
+
+	if remainder.IsZero() {
+		return ValidationError{Message: "Invalid TimeStamp"}
+	}
+
+	if remainder.Before(time.Now()) {
+		return ValidationError{Message: "Timestamp should be in Future"}
+	}
 	return nil
 }
