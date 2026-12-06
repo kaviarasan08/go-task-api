@@ -4,37 +4,41 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
 	"go_task_api/internal/middleware"
 	"go_task_api/internal/model"
 	"go_task_api/internal/response"
 	"go_task_api/internal/service"
 	"go_task_api/internal/validation"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
 )
 
 type TaskHandler struct {
 	service *service.TaskService
+	logger  *slog.Logger
 }
 
-func NewTaskHandler(service *service.TaskService) *TaskHandler {
+func NewTaskHandler(service *service.TaskService, logger *slog.Logger) *TaskHandler {
 	return &TaskHandler{
 		service: service,
+		logger:  logger,
 	}
 }
 
 type createTaskRequest struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
 	RemainderAt *time.Time `json:"remainder_at"`
 }
 
 type updateTaskRequest struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Completed   bool   `json:"completed"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Completed   bool       `json:"completed"`
 	RemainderAt *time.Time `json:"remainder_at"`
 }
 
@@ -62,6 +66,7 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 
 	userId, ok := middleware.GetUserId(r.Context())
 	if !ok {
+		h.logger.Warn("Unauthorized request", "method", r.Method, "path", r.URL.Path)
 		response.WriteJsonError(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -69,16 +74,16 @@ func (h *TaskHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 	task, err := h.service.CreateTask(r.Context(), userId, req.Title, req.Description, req.RemainderAt)
 
 	if err != nil {
-		    var validationErr validation.ValidationError
+		var validationErr validation.ValidationError
 
-    if errors.As(err, &validationErr) {
-        response.WriteJsonError(
-            w,
-            validationErr.Message,
-            http.StatusBadRequest,
-        )
-        return
-    }
+		if errors.As(err, &validationErr) {
+			response.WriteJsonError(
+				w,
+				validationErr.Message,
+				http.StatusBadRequest,
+			)
+			return
+		}
 		response.WriteJsonError(w, err.Error(), http.StatusInternalServerError)
 		// response.WriteJsonError(w, "Internal server error", http.StatusInternalServerError)
 		return
@@ -98,6 +103,7 @@ func (h *TaskHandler) GetAllTasks(w http.ResponseWriter, r *http.Request) {
 	userId, ok := middleware.GetUserId(r.Context())
 
 	if !ok {
+		h.logger.Warn("Unauthorized request", "method", r.Method, "path", r.URL.Path)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -133,16 +139,16 @@ func (h *TaskHandler) GetAllTasks(w http.ResponseWriter, r *http.Request) {
 	tasks, err := h.service.GetAllTasks(r.Context(), userId, limit, offset, search, completedBool)
 
 	if err != nil {
-		    var validationErr validation.ValidationError
+		var validationErr validation.ValidationError
 
-    if errors.As(err, &validationErr) {
-        response.WriteJsonError(
-            w,
-            validationErr.Message,
-            http.StatusBadRequest,
-        )
-        return
-    }
+		if errors.As(err, &validationErr) {
+			response.WriteJsonError(
+				w,
+				validationErr.Message,
+				http.StatusBadRequest,
+			)
+			return
+		}
 
 		response.WriteJsonError(w, "Internal server error", http.StatusInternalServerError)
 		// log.Fatal(err)
@@ -169,6 +175,7 @@ func (h *TaskHandler) GetTaskById(w http.ResponseWriter, r *http.Request) {
 
 	userId, ok := middleware.GetUserId(r.Context())
 	if !ok {
+		h.logger.Warn("Unauthorized request", "method", r.Method, "path", r.URL.Path)
 		response.WriteJsonError(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -207,6 +214,7 @@ func (h *TaskHandler) DeleteTaskById(w http.ResponseWriter, r *http.Request) {
 
 	userId, ok := middleware.GetUserId(r.Context())
 	if !ok {
+		h.logger.Warn("Unauthorized request", "method", r.Method, "path", r.URL.Path)
 		response.WriteJsonError(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -269,6 +277,7 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 
 	userId, ok := middleware.GetUserId(r.Context())
 	if !ok {
+		h.logger.Warn("Unauthorized request", "method", r.Method, "path", r.URL.Path)
 		response.WriteJsonError(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -281,15 +290,15 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		// http.Error(w, err.Error(), http.StatusAlreadyReported)
-		 var validationErr validation.ValidationError
-		    if errors.As(err, &validationErr) {
-        response.WriteJsonError(
-            w,
-            validationErr.Message,
-            http.StatusBadRequest,
-        )
-        return
-    }
+		var validationErr validation.ValidationError
+		if errors.As(err, &validationErr) {
+			response.WriteJsonError(
+				w,
+				validationErr.Message,
+				http.StatusBadRequest,
+			)
+			return
+		}
 		response.WriteJsonError(w, "Failed to update task", http.StatusInternalServerError)
 		return
 	}

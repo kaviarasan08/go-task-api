@@ -4,6 +4,7 @@ import (
 	"context"
 	"go_task_api/internal/auth"
 	"go_task_api/internal/response"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -11,41 +12,56 @@ import (
 type userIDKey struct{}
 
 
-func AuthMiddleware(next http.Handler) http.Handler {
+func AuthMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
-		authHeader := r.Header.Get("Authorization")
+			authHeader := r.Header.Get("Authorization")
 
-		if !strings.HasPrefix(authHeader, "Bearer ") {
-			response.WriteJsonError(w, "Missing or Invalid Authorization Header", http.StatusUnauthorized)
-			return
-		}
+			if !strings.HasPrefix(authHeader, "Bearer ") {
+				logger.Warn("Missing or invalid authorization header",
+					"path", r.URL.Path,
+				)
 
-		token := strings.TrimPrefix(authHeader, "Bearer ")
+				response.WriteJsonError(w, "Missing or Invalid Authorization Header", http.StatusUnauthorized)
+				return
+			}
 
-		if token == "" {
-			response.WriteJsonError(w, "Missing Token", http.StatusUnauthorized)
-			return
-		}
+			token := strings.TrimPrefix(authHeader, "Bearer ")
 
-		claims, err := auth.ValidateToken(token)
+			if token == "" {
+				logger.Warn("Missing authentication token",
+					"path", r.URL.Path,
+				)
 
-		if err != nil {
-			response.WriteJsonError(w, "Invalid or expired token", http.StatusUnauthorized)
-			return
-		}
+				response.WriteJsonError(w, "Missing Token", http.StatusUnauthorized)
+				return
+			}
 
-		ctx := context.WithValue(r.Context(), userIDKey{}, claims.UserID)
+			claims, err := auth.ValidateToken(token)
 
-		r = r.WithContext(ctx)
+			if err != nil {
+				logger.Warn("JWT validation failed",
+					"path", r.URL.Path,
+					"error", err,
+				)
 
-		_= claims
+				response.WriteJsonError(w, "Invalid or expired token", http.StatusUnauthorized)
+				return
+			}
 
-		next.ServeHTTP(w, r)
-		
-	})
+			logger.Debug("JWT validated successfully",
+				"user_id", claims.UserID,
+			)
 
+			ctx := context.WithValue(r.Context(), userIDKey{}, claims.UserID)
+
+			r = r.WithContext(ctx)
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func GetUserId(ctx context.Context) (int64, bool) {

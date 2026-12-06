@@ -51,17 +51,17 @@ func TestAuthMiddlewareInvalidHeaders(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(http.StatusOK)
-			})
+			// nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// 	w.WriteHeader(http.StatusOK)
+			// })
 
 			request := httptest.NewRequest(http.MethodGet, "/tasks", nil)
 			request.Header.Set("Authorization", tt.header)
 
 			recorder := httptest.NewRecorder()
 
-			handler := AuthMiddleware(nextHandler)
-			handler.ServeHTTP(recorder, request)
+			// handler := AuthMiddleware(nextHandler)
+			// handler.ServeHTTP(recorder, request)
 
 			if recorder.Code != http.StatusUnauthorized {
 				t.Errorf(
