@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"go_task_api/internal/model"
+	"strings"
 	"time"
+
+	"go_task_api/internal/model"
 )
 
 type TaskRepository struct {
@@ -125,11 +127,11 @@ func (r *TaskRepository) GetAllTasks(ctx context.Context, userId int64, limit, o
 }
 
 func (r *TaskRepository) GetTaskDashboard(
-    ctx context.Context,
-    userID int64,
+	ctx context.Context,
+	userID int64,
 ) (*model.TaskDashboard, error) {
 
-    query := `
+	query := `
         SELECT
             COUNT(*) FILTER (WHERE completed = TRUE),
             COUNT(*) FILTER (WHERE completed = FALSE),
@@ -148,20 +150,20 @@ func (r *TaskRepository) GetTaskDashboard(
           AND deleted_at IS NULL;
     `
 
-    var dashboard model.TaskDashboard
+	var dashboard model.TaskDashboard
 
-    err := r.db.QueryRowContext(ctx, query, userID).Scan(
-        &dashboard.Completed,
-        &dashboard.Pending,
-        &dashboard.UpcomingReminders,
-        &dashboard.OverdueReminders,
-    )
+	err := r.db.QueryRowContext(ctx, query, userID).Scan(
+		&dashboard.Completed,
+		&dashboard.Pending,
+		&dashboard.UpcomingReminders,
+		&dashboard.OverdueReminders,
+	)
 
-    if err != nil {
-        return nil, err
-    }
+	if err != nil {
+		return nil, err
+	}
 
-    return &dashboard, nil
+	return &dashboard, nil
 }
 
 func (r *TaskRepository) GetTaskById(ctx context.Context, id int, userId int64) (*model.Task, error) {
@@ -221,20 +223,36 @@ func (r *TaskRepository) DeleteTaskById(ctx context.Context, id int, userId int6
 	return "Deleted successfully", nil
 }
 
-func (r *TaskRepository) UpdateTaskById(ctx context.Context, task model.Task, userId int64) (string, error) {
+func (r *TaskRepository) UpdateTaskById(ctx context.Context, id int, userId int64, title *string, description *string, completed *bool, remainderAt *time.Time) (string, error) {
+	set := []string{"updated_at = CURRENT_TIMESTAMP"}
+	args := make([]any, 0, 6)
 
-	query := `
-		UPDATE tasks 
-		SET title = $1,
-		description = $2,
-		completed = $3,
-		remainder_at = $6, 
-		updated_at = CURRENT_TIMESTAMP
-		WHERE id = $4 AND user_id = $5
-		AND deleted_at IS NULL;
-	`
+	if title != nil {
+		args = append(args, *title)
+		set = append(set, fmt.Sprintf("title = $%d", len(args)))
+	}
+	if description != nil {
+		args = append(args, *description)
+		set = append(set, fmt.Sprintf("description = $%d", len(args)))
+	}
+	if completed != nil {
+		args = append(args, *completed)
+		set = append(set, fmt.Sprintf("completed = $%d", len(args)))
+	}
+	if remainderAt != nil {
+		args = append(args, remainderAt)
+		set = append(set, fmt.Sprintf("remainder_at = $%d", len(args)))
+	}
 
-	result, err := r.db.ExecContext(ctx, query, task.Title, task.Description, task.Completed, task.ID, userId, task.RemainderAt)
+	args = append(args, id, userId)
+
+	query := fmt.Sprintf(`
+		UPDATE tasks
+		SET %s
+		WHERE id = $%d AND user_id = $%d AND deleted_at IS NULL
+	`, strings.Join(set, ", "), len(args)-1, len(args))
+
+	result, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return "", err
 	}

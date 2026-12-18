@@ -29,6 +29,11 @@ func execute(args []string) {
 
 	command := args[0]
 
+	if args[0] == "--help" || args[0] == "-h" {
+		showHelp()
+		return
+	}
+
 	switch command {
 	case "login":
 		login()
@@ -216,13 +221,13 @@ func handleTasks(args []string) {
 			return
 		}
 
-		taskID, err := strconv.Atoi(args[1])
-		if err != nil || taskID <= 0 {
-			fmt.Println("Invalid task ID")
-			return
-		}
+		// taskID, err := strconv.Atoi(args[1])
+		// if err != nil || taskID <= 0 {
+		// 	fmt.Println("Invalid task ID")
+		// 	return
+		// }
 
-		updateTask(taskID)
+		updateTask(args[1])
 
 	case "delete":
 		if len(args) < 2 {
@@ -309,11 +314,163 @@ func listTasks() {
 }
 
 func addTask() {
-	fmt.Println("Add task selected")
+	reader := bufio.NewReader(os.Stdin)
+
+	// Get task title
+	fmt.Print("Enter task title: ")
+	title, err := reader.ReadString('\n')
+	if err != nil {
+		fmt.Println("Error reading title:", err)
+		return
+	}
+
+	title = strings.TrimSpace(title)
+
+	if title == "" {
+		fmt.Println("Title cannot be empty")
+		return
+	}
+
+	// Get task description
+	fmt.Print("Enter description: ")
+	description, err := reader.ReadString('\n')
+	if err != nil {
+		fmt.Println("Error reading description:", err)
+		return
+	}
+
+	description = strings.TrimSpace(description)
+
+	// Prepare request body
+	task := struct {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+	}{
+		Title:       title,
+		Description: description,
+	}
+
+	requestBody, err := json.Marshal(task)
+	if err != nil {
+		fmt.Println("Error preparing task:", err)
+		return
+	}
+
+	// Get authentication token
+	token, err := getToken()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	// Create API client
+	client := cli.NewClient("http://localhost:8080", token)
+
+	// Send POST request
+	resp, err := client.Do(
+		http.MethodPost,
+		"/tasks",
+		requestBody,
+	)
+	if err != nil {
+		fmt.Println("Error creating task:", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	// Handle API response
+	var result struct {
+		Status  int    `json:"status"`
+		Message string `json:"message"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		fmt.Println("Task API response could not be read")
+		return
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		fmt.Println("Failed to create task:", result.Message)
+		return
+	}
+
+	fmt.Println("\nTask created successfully!")
+	fmt.Println("Title:", title)
 }
 
-func updateTask(taskID int) {
-	fmt.Println("Update task ID:", taskID)
+func updateTask(taskID string) {
+	reader := bufio.NewReader(os.Stdin)
+
+	fmt.Print("Enter completion status (true/false): ")
+
+	statusInput, err := reader.ReadString('\n')
+	if err != nil {
+		fmt.Println("Error reading status:", err)
+		return
+	}
+
+	statusInput = strings.TrimSpace(statusInput)
+
+	// Validate status
+	completed, err := strconv.ParseBool(statusInput)
+	if err != nil {
+		fmt.Println("Invalid status. Please enter true or false.")
+		return
+	}
+
+	// Prepare JSON request body
+	task := struct {
+		Completed bool `json:"completed"`
+	}{
+		Completed: completed,
+	}
+
+	jsonData, err := json.Marshal(task)
+	if err != nil {
+		fmt.Println("Error preparing request:", err)
+		return
+	}
+
+	// Get authentication token
+	token, err := getToken()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	// Create API client
+	client := cli.NewClient("http://localhost:8080", token)
+
+	// Send PUT request
+	resp, err := client.Do(
+		http.MethodPut,
+		"/tasks/"+taskID,
+		jsonData,
+	)
+	if err != nil {
+		fmt.Println("Error updating task:", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	// Handle response
+	var result struct {
+		Status  int    `json:"status"`
+		Message string `json:"message"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		fmt.Println("Unable to read API response")
+		return
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		fmt.Println("Failed to update task:", result.Message)
+		return
+	}
+
+	fmt.Println("\nTask status updated successfully!")
+	fmt.Println("Completed:", completed)
 }
 
 func deleteTask(taskID string) {
@@ -346,4 +503,37 @@ func deleteTask(taskID string) {
 	}
 
 	fmt.Println("Task deleted successfully!")
+}
+
+func showHelp() {
+	fmt.Println(`
+Go Task CLI
+
+Usage:
+  go-task-cli <command>
+
+Commands:
+  login                   Login to your account
+  logout                  Logout from your account
+  tasks add               Create a new task
+  tasks list              List all tasks
+  tasks update <id>       Update task status
+  tasks delete <id>       Delete a task
+
+Task List Options:
+  --limit <number>        Limit the number of tasks
+  --offset <number>       Skip the specified number of tasks
+  --status <status>       Filter by completed or pending
+
+Examples:
+  go-task-cli login
+  go-task-cli logout
+  go-task-cli tasks add
+  go-task-cli tasks list
+  go-task-cli tasks list --limit 5
+  go-task-cli tasks list --status completed
+  go-task-cli tasks list --status pending
+  go-task-cli tasks update 10
+  go-task-cli tasks delete 10
+`)
 }

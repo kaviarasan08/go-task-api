@@ -140,35 +140,36 @@ func (s *TaskService) DeleteTaskById(ctx context.Context, id int, userId int64) 
 	return status, nil
 }
 
-func (s *TaskService) UpdateTaskById(ctx context.Context, task model.Task, userId int64) (string, error) {
-
-	err := validation.ValidateLength("title", task.Title, 4, 100)
-	if err != nil {
-		return "", err
-	}
-
-	if len(task.Description) > 0 {
-		err = validation.ValidateLength("description", task.Description, 4, 1000)
+func (s *TaskService) UpdateTaskById(ctx context.Context, id int, userId int64, title *string, description *string, completed *bool, remainderAt *time.Time) (string, error) {
+	if title != nil {
+		err := validation.ValidateLength("title", *title, 4, 100)
 		if err != nil {
 			return "", err
 		}
 	}
 
-	err = validation.ValidateTimestamp(task.RemainderAt)
+	if description != nil && len(*description) > 0 {
+		err := validation.ValidateLength("description", *description, 4, 1000)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	err := validation.ValidateTimestamp(remainderAt)
 	if err != nil {
 		return "", err
 	}
 
-	status, err := s.repo.UpdateTaskById(ctx, task, userId)
+	status, err := s.repo.UpdateTaskById(ctx, id, userId, title, description, completed, remainderAt)
 
 	if err != nil {
 		if !isExpectedTaskError(err) {
-			s.logger.Error("Failed to update task", "task_id", task.ID, "user_id", userId, "error", err)
+			s.logger.Error("Failed to update task", "task_id", id, "user_id", userId, "error", err)
 		}
 		return "", err
 	}
 
-	s.logger.Info("Task updated successfully", "task_id", task.ID, "user_id", userId)
+	s.logger.Info("Task updated successfully", "task_id", id, "user_id", userId)
 
 	return status, nil
 }

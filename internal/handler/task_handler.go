@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"go_task_api/internal/middleware"
-	"go_task_api/internal/model"
 	"go_task_api/internal/response"
 	"go_task_api/internal/service"
 	"go_task_api/internal/validation"
@@ -36,9 +35,9 @@ type createTaskRequest struct {
 }
 
 type updateTaskRequest struct {
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	Completed   bool       `json:"completed"`
+	Title       *string    `json:"title"`
+	Description *string    `json:"description"`
+	Completed   *bool      `json:"completed"`
 	RemainderAt *time.Time `json:"remainder_at"`
 }
 
@@ -245,7 +244,6 @@ func (h *TaskHandler) DeleteTaskById(w http.ResponseWriter, r *http.Request) {
 func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 	var request updateTaskRequest
 	var uResponse deleteTaskRepsonse
-	var task model.Task
 
 	err := json.NewDecoder(r.Body).Decode(&request)
 
@@ -264,16 +262,15 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.TrimSpace(request.Title) == "" {
-		response.WriteJsonError(w, "Title cannot be empty", http.StatusBadRequest)
+	if request.Title == nil && request.Description == nil && request.Completed == nil && request.RemainderAt == nil {
+		response.WriteJsonError(w, "At least one field is required", http.StatusBadRequest)
 		return
 	}
 
-	task.ID = id
-	task.Title = request.Title
-	task.Description = request.Description
-	task.Completed = request.Completed
-	task.RemainderAt = request.RemainderAt
+	if request.Title != nil && strings.TrimSpace(*request.Title) == "" {
+		response.WriteJsonError(w, "Title cannot be empty", http.StatusBadRequest)
+		return
+	}
 
 	userId, ok := middleware.GetUserId(r.Context())
 	if !ok {
@@ -282,7 +279,7 @@ func (h *TaskHandler) UpdateTaskById(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := h.service.UpdateTaskById(r.Context(), task, userId)
+	status, err := h.service.UpdateTaskById(r.Context(), id, userId, request.Title, request.Description, request.Completed, request.RemainderAt)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		response.WriteJsonError(w, "Task not found", http.StatusNotFound)
