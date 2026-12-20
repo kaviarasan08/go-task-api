@@ -8,6 +8,7 @@ import (
 	"go_task_api/internal/cli"
 	"go_task_api/internal/model"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -44,9 +45,86 @@ func execute(args []string) {
 	case "logout":
 		logout()
 
+	case "config":
+		handleConfig(args[1:])
+
 	default:
 		fmt.Println("Unknown command:", command)
 	}
+}
+
+func handleConfig(args []string) {
+	if len(args) == 0 {
+		fmt.Println("Usage: go-task-cli config <set-url|show>")
+		return
+	}
+
+	switch args[0] {
+	case "set-url":
+		if len(args) < 2 {
+			fmt.Println("Usage: go-task-cli config set-url <url>")
+			return
+		}
+
+		err := setAPIURL(args[1])
+		if err != nil {
+			fmt.Println("Error saving API URL:", err)
+			return
+		}
+
+		fmt.Println("API URL updated successfully!")
+
+	case "show":
+		fmt.Println("Current API URL:", getAPIURL())
+
+	default:
+		fmt.Println("Unknown config command")
+	}
+}
+
+func setAPIURL(url string) error {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+
+	appDir := filepath.Join(configDir, "go-task-cli")
+
+	err = os.MkdirAll(appDir, 0700)
+	if err != nil {
+		return err
+	}
+
+	urlPath := filepath.Join(appDir, "api_url")
+
+	err = os.WriteFile(urlPath, []byte(url), 0600)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func getAPIURL() string {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return "http://localhost:8080"
+	}
+
+	urlPath := filepath.Join(configDir, "go-task-cli", "api_url")
+
+	data, err := os.ReadFile(urlPath)
+	if err != nil {
+		return "http://localhost:8080"
+	}
+
+	apiURL := strings.TrimSpace(string(data))
+
+	if apiURL == "" {
+		return "http://localhost:8080"
+	}
+
+	return apiURL
 }
 
 func logout() {
@@ -146,7 +224,7 @@ func login() {
 	// Create HTTP request
 	req, err := http.NewRequest(
 		http.MethodPost,
-		"http://localhost:8080/login",
+		getAPIURL()+"/login",
 		bytes.NewReader(jsonData),
 	)
 	if err != nil {
@@ -210,7 +288,7 @@ func handleTasks(args []string) {
 
 	switch action {
 	case "list":
-		listTasks()
+		listTasks(args[1:])
 
 	case "add":
 		addTask()
@@ -249,31 +327,93 @@ func handleTasks(args []string) {
 	}
 }
 
-func listTasks() {
-	// 1. Read saved JWT
+func listTasks(args []string) {
+	limit := ""
+	offset := ""
+
+	// Read command-line arguments
+	for i := 0; i < len(args); i++ {
+
+		switch args[i] {
+
+		case "--limit":
+			if i+1 >= len(args) {
+				fmt.Println("Please provide a value for --limit")
+				return
+			}
+
+			value, err := strconv.Atoi(args[i+1])
+			if err != nil || value <= 0 {
+				fmt.Println("Limit must be a positive number")
+				return
+			}
+
+			limit = args[i+1]
+			i++
+
+		case "--offset":
+			if i+1 >= len(args) {
+				fmt.Println("Please provide a value for --offset")
+				return
+			}
+
+			value, err := strconv.Atoi(args[i+1])
+			if err != nil || value < 0 {
+				fmt.Println("Offset must be zero or a positive number")
+				return
+			}
+
+			offset = args[i+1]
+			i++
+
+		default:
+			fmt.Println("Unknown option:", args[i])
+			return
+		}
+	}
+
+	// Get authentication token
 	token, err := getToken()
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
 
-	// 2. Create reusable API client
-	client := cli.NewClient("http://localhost:8080", token)
+	// Create API client
+	client := cli.NewClient(getAPIURL(), token)
 
-	// 3. Send GET request
-	resp, err := client.Do(http.MethodGet, "/tasks", nil)
+	// Build query parameters
+	query := url.Values{}
+
+	if limit != "" {
+		query.Set("limit", limit)
+	}
+
+	if offset != "" {
+		query.Set("offset", offset)
+	}
+
+	path := "/tasks"
+
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+
+	// Send GET request
+	resp, err := client.Do(
+		http.MethodGet,
+		path,
+		nil,
+	)
+
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("Error fetching tasks:", err)
 		return
 	}
+
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		fmt.Println("Failed to fetch tasks:", resp.Status)
-		return
-	}
-
-	// 4. Decode JSON response
+	// Decode API response
 	var result struct {
 		Status  int                    `json:"status"`
 		Message string                 `json:"message"`
@@ -281,35 +421,33 @@ func listTasks() {
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		fmt.Println("Failed to decode tasks:", err)
+		fmt.Println("Unable to read API response:", err)
 		return
 	}
 
-	// 5. Display tasks
-	if len(result.Data.Tasks) == 0 {
-		fmt.Println("No tasks found.")
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		fmt.Println("Failed to fetch tasks:", result.Message)
 		return
 	}
 
-	// Display dashboard counts
-	dashboard := result.Data.Dashboard
+	// Display dashboard
+	fmt.Println("\nTask Dashboard")
+	fmt.Println("----------------------")
+	fmt.Println("Completed:", result.Data.Dashboard.Completed)
+	fmt.Println("Pending:", result.Data.Dashboard.Pending)
+	fmt.Println("Upcoming Reminders:", result.Data.Dashboard.UpcomingReminders)
+	fmt.Println("Overdue Reminders:", result.Data.Dashboard.OverdueReminders)
 
-	fmt.Println("\n========== TASK DASHBOARD ==========")
-	fmt.Printf("Completed Tasks        : %d\n", dashboard.Completed)
-	fmt.Printf("Pending Tasks          : %d\n", dashboard.Pending)
-	fmt.Printf("Upcoming Reminders     : %d\n", dashboard.UpcomingReminders)
-	fmt.Printf("Overdue Reminders      : %d\n", dashboard.OverdueReminders)
-	fmt.Println("====================================")
-
-	fmt.Println("\nYour Tasks")
-	fmt.Println("----------------------------------------")
+	// Display tasks
+	fmt.Println("\nTasks")
+	fmt.Println("----------------------")
 
 	for _, task := range result.Data.Tasks {
-		fmt.Printf("ID: %d\n", task.ID)
-		fmt.Printf("Title: %s\n", task.Title)
-		fmt.Printf("Description: %s\n", task.Description)
-		fmt.Printf("Completed: %t\n", task.Completed)
-		fmt.Println("----------------------------------------")
+		fmt.Printf("\nID: %d\n", task.ID)
+		fmt.Println("Title:", task.Title)
+		fmt.Println("Description:", task.Description)
+		fmt.Println("Completed:", task.Completed)
+		fmt.Println("Remainder at:", task.RemainderAt)
 	}
 }
 
@@ -364,7 +502,7 @@ func addTask() {
 	}
 
 	// Create API client
-	client := cli.NewClient("http://localhost:8080", token)
+	client := cli.NewClient(getAPIURL(), token)
 
 	// Send POST request
 	resp, err := client.Do(
@@ -439,7 +577,7 @@ func updateTask(taskID string) {
 	}
 
 	// Create API client
-	client := cli.NewClient("http://localhost:8080", token)
+	client := cli.NewClient(getAPIURL(), token)
 
 	// Send PUT request
 	resp, err := client.Do(
@@ -482,7 +620,7 @@ func deleteTask(taskID string) {
 	}
 
 	// Create API client
-	client := cli.NewClient("http://localhost:8080", token)
+	client := cli.NewClient(getAPIURL(), token)
 
 	// Send DELETE request
 	resp, err := client.Do(
@@ -506,7 +644,7 @@ func deleteTask(taskID string) {
 }
 
 func showHelp() {
-	fmt.Println(`
+	fmt.Print(`
 Go Task CLI
 
 Usage:
